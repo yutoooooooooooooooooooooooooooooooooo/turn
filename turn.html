@@ -1,0 +1,1358 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>turn</title>
+    <meta property="og:title" content="turn" />
+    <meta property="og:description" content="turn" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://yutoooooooooooooooooooooooooooooooooo.github.io/turn/card.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="turn" />
+    <meta name="twitter:description" content="turn" />
+    <meta name="twitter:image" content="https://yutoooooooooooooooooooooooooooooooooo.github.io/turn/card.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+    </style>
+    <style>
+      * { box-sizing: border-box; }
+
+      :root {
+        --ease-spring: cubic-bezier(0.3, 1.28, 0.4, 1);
+        --word-size: clamp(5.75rem, 22vw, 15rem);
+      }
+
+      html { overflow-x: clip; }
+
+      body {
+        --fg: #ffffff;
+        --muted: rgba(255, 255, 255, 0.55);
+        --extrude: #55555f;
+        /* Monochrome on black: white accent, black text on top of it. */
+        --accent: #f4f4f6;
+        --on-accent: #0b0b0c;
+        /* Room grid: black planes with white/gray lines. The floor's
+           grid is brighter than the wall's, so the two planes are still
+           told apart at a glance while orbiting. */
+        --wall-line: rgba(255, 255, 255, 0.15);
+        --wall-major: rgba(255, 255, 255, 0.38);
+        --wall-fill: rgba(255, 255, 255, 0.03);
+        --floor-line: rgba(255, 255, 255, 0.24);
+        --floor-major: rgba(255, 255, 255, 0.58);
+        --floor-fill: rgba(255, 255, 255, 0.07);
+        --room-fade: rgba(11, 11, 12, 0.5);
+        margin: 0;
+        background: #0b0b0c;
+        color: var(--fg);
+        font-family: "Bricolage Grotesque", sans-serif;
+        transition: color 0.8s ease;
+        overflow: hidden;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      /* White -> black inversion: text goes white->black, wall goes dark->light. */
+      body[data-inverted="true"] {
+        --fg: #0b0b0c;
+        --muted: rgba(11, 11, 12, 0.55);
+        --extrude: #b9b9c2;
+        /* Inverted: black accent on white, white text on top of it. */
+        --accent: #0b0b0c;
+        --on-accent: #ffffff;
+        /* White planes with black/gray lines; floor grid stays darker. */
+        --wall-line: rgba(11, 11, 12, 0.16);
+        --wall-major: rgba(11, 11, 12, 0.42);
+        --wall-fill: rgba(11, 11, 12, 0.03);
+        --floor-line: rgba(11, 11, 12, 0.24);
+        --floor-major: rgba(11, 11, 12, 0.58);
+        --floor-fill: rgba(11, 11, 12, 0.07);
+        --room-fade: rgba(255, 255, 255, 0.55);
+        color: #0b0b0c;
+      }
+      body[data-inverted="true"] .word,
+      body[data-inverted="true"] .face {
+        color: #0b0b0c;
+      }
+
+      .stage {
+        position: relative;
+        height: 100dvh;
+        overflow: clip;
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        padding: max(1.1rem, env(safe-area-inset-top, 0px)) 1.4rem
+          max(1.4rem, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .stage.dragging, .stage.dragging .word { cursor: grabbing; }
+
+      /* ---------- room: back wall + floor, so shadows have somewhere to land ---------- */
+      .backdrop {
+        position: absolute;
+        inset: -90px;
+        pointer-events: none;
+        will-change: transform;
+        background:
+          linear-gradient(to bottom, transparent 71.8%, rgba(255, 255, 255, 0.07) 72%, rgba(0, 0, 0, 0.6) 100%),
+          radial-gradient(ellipse 95% 68% at 50% 42%, #3a3a42 0%, #1d1d21 55%, #0b0b0c 100%);
+      }
+      .backdrop-light {
+        position: absolute;
+        inset: -90px;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.8s ease;
+        will-change: transform;
+        background:
+          linear-gradient(to bottom, transparent 71.8%, rgba(11, 11, 12, 0.1) 72%, rgba(11, 11, 12, 0.22) 100%),
+          radial-gradient(ellipse 95% 68% at 50% 42%, #ffffff 0%, #efeff1 55%, #d9d9de 100%);
+      }
+      body[data-inverted="true"] .backdrop-light { opacity: 1; }
+
+      /* Background layer: turns 135 degrees on every press (JS-driven). */
+      .backdrop-spin {
+        position: absolute;
+        inset: -70%;
+        pointer-events: none;
+        background: conic-gradient(from 0deg,
+          transparent 0deg, rgba(255, 255, 255, 0.2) 40deg, transparent 110deg,
+          rgba(255, 255, 255, 0.1) 170deg, transparent 230deg,
+          rgba(255, 255, 255, 0.16) 290deg, transparent 360deg);
+        will-change: transform;
+      }
+      body[data-inverted="true"] .backdrop-spin {
+        background: conic-gradient(from 0deg,
+          transparent 0deg, rgba(11, 11, 12, 0.14) 40deg, transparent 110deg,
+          rgba(11, 11, 12, 0.07) 170deg, transparent 230deg,
+          rgba(11, 11, 12, 0.11) 290deg, transparent 360deg);
+      }
+
+      /* ---------- top corners ---------- */
+      .topbar {
+        position: relative;
+        z-index: 3;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        font-family: "Bricolage Grotesque", sans-serif;
+        font-size: 0.85rem;
+        font-weight: 500;
+        letter-spacing: 0.22em;
+        color: var(--muted);
+        transition: color 0.8s ease;
+      }
+      .topbar .count {
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.08em;
+      }
+      .topbar .count b {
+        color: var(--accent);
+        font-weight: 800;
+      }
+
+      /* ---------- scene ---------- */
+      .scene {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        perspective: 950px;
+        perspective-origin: 50% 45%;
+      }
+
+      /*
+       * Camera: moved only by dragging (JS sets yaw + pitch). It never
+       * moves on a tap or on its own. It wraps the whole room -- the
+       * floor, the back wall and the word -- so dragging orbits the
+       * viewpoint around all of them together, and the grid planes show
+       * which angle you are looking from.
+       */
+      .camera {
+        position: absolute;
+        inset: 0;
+        transform-style: preserve-3d;
+        transform-origin: 50% 50%;
+        will-change: transform;
+      }
+
+      /* ---------- room: grid floor under the word, grid wall behind it ----------
+         World axes: word centre is the origin, +y down, +z toward viewer.
+         Floor plane sits 195px below the word and runs from the wall
+         (z=-530) toward the viewer (z=+230). The wall stands at z=-530,
+         its bottom edge meeting the floor's far edge. */
+      .room {
+        position: absolute;
+        inset: 0;
+        transform-style: preserve-3d;
+        pointer-events: none;
+      }
+      .wall, .floor {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 2300px;
+        border: 2px solid var(--wall-line);
+        background-color: var(--wall-fill);
+        transition: background-color 0.8s ease;
+        will-change: transform, opacity;
+      }
+      .wall {
+        height: 950px;
+        border-bottom: 3px solid var(--wall-major);
+        background-image:
+          linear-gradient(to top, transparent 55%, var(--room-fade) 100%),
+          linear-gradient(var(--wall-major) 2px, transparent 2px),
+          linear-gradient(90deg, var(--wall-major) 2px, transparent 2px),
+          linear-gradient(var(--wall-line) 1px, transparent 1px),
+          linear-gradient(90deg, var(--wall-line) 1px, transparent 1px);
+        background-size: 100% 100%, 280px 280px, 280px 280px, 56px 56px, 56px 56px;
+        background-position: center;
+        transform: translate(-50%, -50%) translateY(-280px) translateZ(-530px);
+      }
+      .floor {
+        height: 760px;
+        border-color: var(--floor-line);
+        border-top: 3px solid var(--floor-major);
+        background-color: var(--floor-fill);
+        background-image:
+          linear-gradient(to bottom, var(--room-fade) 0%, transparent 45%),
+          linear-gradient(var(--floor-major) 2px, transparent 2px),
+          linear-gradient(90deg, var(--floor-major) 2px, transparent 2px),
+          linear-gradient(var(--floor-line) 1px, transparent 1px),
+          linear-gradient(90deg, var(--floor-line) 1px, transparent 1px);
+        background-size: 100% 100%, 280px 280px, 280px 280px, 56px 56px, 56px 56px;
+        background-position: center;
+        /* rotateX(90deg) lays the plane flat: its top edge is the far
+           edge against the wall, its bottom edge nearest the viewer. */
+        transform: translate(-50%, -50%) translateY(195px) translateZ(-150px) rotateX(90deg);
+      }
+      /* Origin marks: a ring on the floor under the word and a cross on
+         the wall behind it, so drift from centre is easy to read. */
+      .floor-origin {
+        position: absolute;
+        left: 50%;
+        top: calc(50% + 150px);
+        width: 110px;
+        height: 110px;
+        border: 3px solid var(--accent);
+        border-radius: 50%;
+        opacity: 0.75;
+        transform: translate(-50%, -50%);
+        background: radial-gradient(circle at center, var(--accent) 0 5px, transparent 6px);
+      }
+      .wall-origin {
+        position: absolute;
+        left: 50%;
+        top: calc(50% + 280px);
+        width: 72px;
+        height: 72px;
+        opacity: 0.6;
+        transform: translate(-50%, -50%);
+        background:
+          linear-gradient(var(--wall-major), var(--wall-major)) center / 100% 3px no-repeat,
+          linear-gradient(var(--wall-major), var(--wall-major)) center / 3px 100% no-repeat;
+      }
+
+      /*
+       * The word-shaped shadow, lying in the wall plane itself (child of
+       * .wall, centred on the point behind the word). JS drives its
+       * offset, scale, blur and opacity from the word's depth: nearer
+       * the viewer -> larger, blurrier, fainter; nearer the wall ->
+       * smaller, sharper, darker. Because it lives on the wall, orbiting
+       * the camera foreshortens and mirrors it with the wall.
+       */
+      .wall-shadow {
+        position: absolute;
+        left: 50%;
+        top: calc(50% + 280px);
+        display: flex;
+        justify-content: center;
+        margin: 0;
+        padding: 0.1em 0.15em;
+        font-family: "Bricolage Grotesque", sans-serif;
+        font-size: var(--word-size);
+        font-weight: 800;
+        line-height: 0.95;
+        letter-spacing: -0.03em;
+        color: #000;
+        opacity: 0.42;
+        filter: blur(9px);
+        pointer-events: none;
+        will-change: transform, filter, opacity;
+      }
+      .wall-shadow .s-letter {
+        display: inline-block;
+        will-change: transform;
+      }
+      .s-self {
+        display: inline-block;
+        will-change: transform;
+      }
+
+      /* Elliptical shadow lying in the floor plane (child of .floor,
+         centred under the word); JS varies it with depth and height,
+         and the plane's own tilt foreshortens it with the viewpoint. */
+      .ground-shadow {
+        position: absolute;
+        left: 50%;
+        top: calc(50% + 150px);
+        width: 560px;
+        height: 180px;
+        border-radius: 50%;
+        background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.85) 0%, transparent 68%);
+        filter: blur(5px);
+        pointer-events: none;
+        will-change: transform, opacity;
+      }
+
+      /* Press-step travel. Centred in the room; JS prefixes its
+         transform with translate(-50%, -50%). */
+      .float {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform-style: preserve-3d;
+        will-change: transform;
+      }
+
+      /* Always-on arc travel: ellipse position + heading rotation. */
+      .ambient {
+        transform-style: preserve-3d;
+        transform-origin: 50% 50%;
+        will-change: transform;
+      }
+
+      .word {
+        position: relative;
+        display: flex;
+        justify-content: center;
+        margin: 0;
+        padding: 0.1em 0.15em;
+        border: 0;
+        background: none;
+        font-family: "Bricolage Grotesque", sans-serif;
+        font-size: var(--word-size);
+        font-weight: 800;
+        line-height: 0.95;
+        letter-spacing: -0.03em;
+        color: var(--fg);
+        cursor: grab;
+        transform-style: preserve-3d;
+        transform-origin: 50% 50%;
+        will-change: transform;
+      }
+      .word:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 10px;
+        border-radius: 24px;
+      }
+
+      .letter {
+        display: inline-block;
+        transform-style: preserve-3d;
+        will-change: transform;
+      }
+      .flip {
+        display: inline-block;
+        transform-style: preserve-3d;
+      }
+      .flip.flipping {
+        animation: letter-flip 0.75s var(--ease-spring);
+      }
+      /* Each letter's own spin + small orbit, driven from JS. */
+      .self {
+        display: inline-block;
+        transform-style: preserve-3d;
+        will-change: transform;
+      }
+      @keyframes letter-flip {
+        from { transform: rotateY(0deg); }
+        to   { transform: rotateY(360deg); }
+      }
+
+      /*
+       * Real thickness: JS stacks copies of each glyph stepped back in Z.
+       * The front face carries the text colour; the layers behind form
+       * the solid side of the letter, darkening with depth.
+       */
+      .stack {
+        position: relative;
+        display: inline-block;
+        transform-style: preserve-3d;
+      }
+      .stack .layer {
+        position: absolute;
+        inset: 0;
+        color: var(--extrude);
+        pointer-events: none;
+        transition: color 0.8s ease;
+      }
+      .stack .face {
+        position: relative;
+        display: inline-block;
+        color: var(--fg);
+        transition: color 0.8s ease;
+      }
+
+      /* ---------- bottom ---------- */
+      .bottom {
+        position: relative;
+        z-index: 3;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.7rem;
+        text-align: center;
+      }
+
+      .action {
+        margin: 0;
+        min-height: 2rem;
+        display: flex;
+        align-items: baseline;
+        gap: 0.7rem;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .action .en {
+        font-family: "Bricolage Grotesque", sans-serif;
+        font-size: 1.55rem;
+        font-weight: 800;
+        letter-spacing: 0.01em;
+      }
+      .action .desc {
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: var(--muted);
+        transition: color 0.8s ease;
+      }
+      .action.pop {
+        animation: label-pop 0.55s var(--ease-spring);
+      }
+      @keyframes label-pop {
+        0%   { transform: translateY(14px) scale(0.92); opacity: 0; }
+        100% { transform: translateY(0) scale(1); opacity: 1; }
+      }
+
+      /* ---------- rotation menu: pick the turn you want ---------- */
+      .menu {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.35rem;
+        max-width: 44rem;
+        margin: 0;
+        padding: 0;
+      }
+      .menu button {
+        position: relative;
+        min-height: 2rem;
+        padding: 0.32rem 0.68rem;
+        border: 1px solid color-mix(in srgb, var(--fg) 26%, transparent);
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--fg) 8%, transparent);
+        color: var(--fg);
+        font-family: inherit;
+        font-size: 0.82rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .menu button:hover {
+        border-color: color-mix(in srgb, var(--fg) 55%, transparent);
+      }
+      .menu button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      /* nrut / white-black currently switched on */
+      .menu button[aria-pressed="true"] {
+        border-color: var(--accent);
+        box-shadow: inset 0 0 0 1px var(--accent);
+        color: var(--accent);
+      }
+      /* the rotation playing right now */
+      .menu button.playing {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--on-accent);
+      }
+      /* reserved presses waiting in the queue */
+      .menu button .badge {
+        display: none;
+        margin-left: 0.35em;
+        padding: 0 0.42em;
+        border-radius: 999px;
+        background: var(--accent);
+        color: var(--on-accent);
+        font-size: 0.72rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        vertical-align: 0.08em;
+      }
+      .menu button.playing .badge {
+        background: var(--on-accent);
+        color: var(--accent);
+      }
+      .menu button.has-queue .badge { display: inline-block; }
+
+      .hint {
+        margin: 0;
+        font-size: 0.85rem;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        transition: color 0.8s ease;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .flip.flipping { animation-duration: 0.4s; }
+      }
+    </style>
+  </head>
+  <body data-inverted="false">
+    <main class="stage" id="stage">
+      <div class="backdrop" id="backdrop" aria-hidden="true"></div>
+      <div class="backdrop-light" id="backdropLight" aria-hidden="true"></div>
+      <div class="backdrop-spin" id="bgSpin" aria-hidden="true"></div>
+
+      <div class="topbar" aria-hidden="true">
+        <span>turn &#8646; nrut</span>
+        <span class="count"><span id="stepLabel"></span> &times;<b id="count">0</b> &middot; queued &times;<b id="queue">0</b></span>
+      </div>
+
+      <div class="scene" id="scene">
+        <div class="camera" id="camera">
+          <div class="room" aria-hidden="true">
+            <div class="wall" id="wall">
+              <div class="wall-origin"></div>
+              <div class="wall-shadow" id="wallShadow"><span class="s-letter"><span class="s-self">t</span></span><span class="s-letter"><span class="s-self">u</span></span><span class="s-letter"><span class="s-self">r</span></span><span class="s-letter"><span class="s-self">n</span></span></div>
+            </div>
+            <div class="floor" id="floor">
+              <div class="floor-origin"></div>
+              <div class="ground-shadow" id="shadow"></div>
+            </div>
+          </div>
+          <div class="float" id="float">
+            <div class="ambient" id="ambient">
+              <button class="word" id="word" type="button" aria-label="Turn the word. Drag to move the camera">
+                <span class="letter"><span class="flip"><span class="self"><span class="stack"><span class="face">t</span></span></span></span></span><span class="letter"><span class="flip"><span class="self"><span class="stack"><span class="face">u</span></span></span></span></span><span class="letter"><span class="flip"><span class="self"><span class="stack"><span class="face">r</span></span></span></span></span><span class="letter"><span class="flip"><span class="self"><span class="stack"><span class="face">n</span></span></span></span></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bottom">
+        <p class="action" id="action" aria-live="polite">
+          <span class="en" id="actionEn">turn</span>
+          <span class="desc" id="actionDesc">always turning: horizontal, diagonal and vertical arcs</span>
+        </p>
+        <div class="menu" id="menu" role="group" aria-label="Pick a rotation">
+          <button type="button" data-action="0">pivot u&middot;r</button>
+          <button type="button" data-action="1">pivot t</button>
+          <button type="button" data-action="2">pivot n</button>
+          <button type="button" data-action="3">3D spin</button>
+          <button type="button" data-action="7">somersault</button>
+          <button type="button" data-action="8">letter spin</button>
+          <button type="button" data-action="9">orbit</button>
+          <button type="button" data-action="10">spiral</button>
+          <button type="button" data-action="11">diagonal</button>
+          <button type="button" data-action="4" aria-pressed="false">nrut</button>
+          <button type="button" data-action="5">flip</button>
+          <button type="button" data-action="6" aria-pressed="false">white&#8646;black</button>
+          <button type="button" data-action="12">reset</button>
+        </div>
+        <p class="hint" id="status">always turning: horizontal arc / camera: front &middot; level / light: upper left / shadow: lower right &middot; drag to move the camera, tap for the next turn, or pick from the menu (rapid taps queue up)</p>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        var stage = document.getElementById("stage");
+        var sceneEl = document.getElementById("scene");
+        var floatEl = document.getElementById("float");
+        var ambientEl = document.getElementById("ambient");
+        var cameraEl = document.getElementById("camera");
+        var backdropEl = document.getElementById("backdrop");
+        var backdropLightEl = document.getElementById("backdropLight");
+        var shadowEl = document.getElementById("shadow");
+        var wallEl = document.getElementById("wall");
+        var wallShadow = document.getElementById("wallShadow");
+        var bgSpin = document.getElementById("bgSpin");
+        var word = document.getElementById("word");
+        var countEl = document.getElementById("count");
+        var queueEl = document.getElementById("queue");
+        var stepLabel = document.getElementById("stepLabel");
+        var actionEl = document.getElementById("action");
+        var actionEn = document.getElementById("actionEn");
+        var actionDesc = document.getElementById("actionDesc");
+        var statusEl = document.getElementById("status");
+        var menuEl = document.getElementById("menu");
+        var menuButtons = menuEl.querySelectorAll("button[data-action]");
+
+        var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        /* ---- build the solid thickness: glyph copies stepped back in Z ---- */
+        var LAYERS = 16;
+        var STEP_Z = 2; /* px per layer -> ~32px of solid depth */
+        Array.prototype.forEach.call(word.querySelectorAll(".stack"), function (stack) {
+          var face = stack.querySelector(".face");
+          var ch = face.textContent;
+          for (var i = LAYERS; i >= 1; i--) {
+            var layer = document.createElement("span");
+            layer.className = "layer";
+            layer.setAttribute("aria-hidden", "true");
+            layer.textContent = ch;
+            layer.style.transform = "translateZ(" + (-i * STEP_Z) + "px)";
+            /* The rearmost copy is the back face: keep it bright enough to
+               read when the camera orbits behind the word. */
+            layer.style.color = i === LAYERS
+              ? "color-mix(in srgb, var(--fg) 72%, var(--extrude))"
+              : "color-mix(in srgb, var(--extrude) " + (100 - i * 2.5) + "%, black)";
+            stack.insertBefore(layer, face);
+          }
+        });
+        var faces = word.querySelectorAll(".face");
+        var selfEls = word.querySelectorAll(".self");
+        var sSelfEls = wallShadow.querySelectorAll(".s-self");
+
+        /*
+         * Always on: the word travels an elliptical arc and rotates to its
+         * direction of travel; the ellipse itself slowly precesses, so the
+         * arc goes horizontal -> diagonal -> vertical -> diagonal -> ...
+         * Every tap runs one letter movement from the cycle, turns the
+         * background 135 degrees and moves the light 135 degrees around
+         * the word. The camera never moves on a tap or on its own: it is
+         * dragged freely with a finger (horizontal drag orbits around
+         * the word, vertical drag raises / lowers the viewpoint), so the
+         * letters' thickness, sides, top, bottom and back come into view
+         * wherever the finger leaves it. The camera wraps the whole
+         * room: a grid floor under the word and a grid wall behind it
+         * turn with the viewpoint, so the planes' foreshortening shows
+         * the current angle. The background parallaxes against the
+         * camera. The light is not drawn; its position shows in the
+         * shadow on the wall plane, the shadow on the floor plane and
+         * each letter's shadow, all falling opposite the light. The
+         * shadow never spins on its own: it keeps the word's
+         * orientation and only follows position and light.
+         */
+        var state = {
+          rotX: 0, rotY: 0, rotZ: 0, somer: 0, diag: 0, pivotPct: 50,
+          x: 0, y: 0, depth: 0, spiral: 0,
+          camYaw: 0,   /* camera orbit angle, drag-only, unbounded */
+          camPitch: 0, /* camera height angle, drag-only, -80..80 (above +) */
+          bgAngle: 0,
+          lightAngle: -3 * Math.PI / 4 /* starts upper-left, shadow lower-right */
+        };
+        var reversed = false;
+        var inverted = false;
+        var count = 0;
+        var step = 0; /* next rotation a plain tap will play */
+        var queueItems = []; /* action indices reserved while one plays */
+        var anim = null;
+        var lightAnim = null;
+        var bgAnim = null;
+        var lightStep = 0;
+        var lightTarget = state.lightAngle;
+        var bgTarget = 0;
+        /* Light jumps 135 degrees per press, cycling through 8 directions. */
+        var lightNames = ["upper left", "right", "lower left", "top", "lower right", "left", "upper right", "bottom"];
+        var shadowNames = ["lower right", "left", "upper right", "bottom", "upper left", "right", "lower left", "top"];
+        /* Nearest camera direction for the status line. */
+        var camNames = ["front", "side", "back", "side"];
+        var ambientLabel = "horizontal";
+
+        /* Queue badge on each menu button: how many presses of that
+           rotation are reserved and waiting their turn. */
+        Array.prototype.forEach.call(menuButtons, function (btn) {
+          var badge = document.createElement("span");
+          badge.className = "badge";
+          badge.setAttribute("aria-hidden", "true");
+          btn.appendChild(badge);
+        });
+        function updateQueue() {
+          queueEl.textContent = String(queueItems.length);
+          Array.prototype.forEach.call(menuButtons, function (btn) {
+            var idx = Number(btn.getAttribute("data-action"));
+            var n = 0;
+            for (var i = 0; i < queueItems.length; i++) {
+              if (queueItems[i] === idx) n += 1;
+            }
+            btn.classList.toggle("has-queue", n > 0);
+            btn.querySelector(".badge").textContent = "×" + n;
+          });
+        }
+        function setPlaying(index) {
+          Array.prototype.forEach.call(menuButtons, function (btn) {
+            btn.classList.toggle(
+              "playing", Number(btn.getAttribute("data-action")) === index);
+          });
+        }
+        /* nrut and white/black are toggles: mark them while switched on. */
+        function syncToggles() {
+          Array.prototype.forEach.call(menuButtons, function (btn) {
+            var idx = Number(btn.getAttribute("data-action"));
+            if (idx === 4) btn.setAttribute("aria-pressed", String(reversed));
+            if (idx === 6) btn.setAttribute("aria-pressed", String(inverted));
+          });
+        }
+
+        function camLabel() {
+          var quad = Math.round((((state.camYaw % 360) + 360) % 360) / 90) % 4;
+          var height = state.camPitch > 18 ? "from above"
+            : state.camPitch < -18 ? "from below" : "level";
+          return camNames[quad] + " \u00b7 " + height;
+        }
+
+        function updateStatus() {
+          statusEl.textContent =
+            "always turning: " + ambientLabel + " arc / camera: " + camLabel() +
+            " / light: " + lightNames[lightStep] +
+            " / shadow: " + shadowNames[lightStep] +
+            " \u00b7 drag to move the camera, tap for the next turn, or pick from the menu (rapid taps queue up)";
+        }
+
+        function clampSigned(v, min) {
+          if (Math.abs(v) < min) return v < 0 ? -min : min;
+          return v;
+        }
+        function easeInOut(p) {
+          return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        }
+        function dur(ms) { return reduced ? ms * 0.4 : ms; }
+
+        var pivotBase = { t: 18, n: 82 };
+        var orbitR = 10;
+        function measurePivots() {
+          orbitR = word.offsetHeight * 0.3;
+          if (reversed) return; /* base positions are measured in normal order */
+          var letters = word.children;
+          var w = word.offsetWidth;
+          if (!w) return;
+          var first = letters[0], last = letters[letters.length - 1];
+          pivotBase.t = (first.offsetLeft + first.offsetWidth / 2) / w * 100;
+          pivotBase.n = (last.offsetLeft + last.offsetWidth / 2) / w * 100;
+        }
+        measurePivots();
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(measurePivots);
+        window.addEventListener("resize", measurePivots);
+        function setPivot(which) {
+          state.pivotPct = which === "center" ? 50
+            : (reversed ? 100 - pivotBase[which] : pivotBase[which]);
+        }
+        function resetLetters() {
+          for (var i = 0; i < selfEls.length; i++) {
+            selfEls[i].style.transform = "";
+            sSelfEls[i].style.transform = "";
+          }
+        }
+
+        /*
+         * The always-on rotation. One ellipse loop takes 8s; the ellipse
+         * orientation precesses 45 degrees per loop, so the arc cycles
+         * horizontal -> diagonal -> vertical -> diagonal -> horizontal.
+         * Heading is the tangent direction, unwrapped so the word keeps
+         * rotating the same way: right reads normally, down stands
+         * vertical, left is upside down, up stands vertical again.
+         */
+        var ambientStart = performance.now();
+        var prevHeadingRaw = null;
+        var ambientHeading = 0;
+        var arcLabels = ["horizontal", "diagonal", "vertical", "diagonal"];
+        function ellipsePos(phi, alpha, a, b) {
+          var lx = a * Math.cos(phi), ly = b * Math.sin(phi);
+          var ca = Math.cos(alpha), sa = Math.sin(alpha);
+          return { x: lx * ca - ly * sa, y: lx * sa + ly * ca };
+        }
+        function computeAmbient(now) {
+          if (reduced) return { x: 0, y: 0, heading: 0, depth: 0 };
+          var t = (now - ambientStart) / 1000;
+          var phi = -Math.PI / 2 + 2 * Math.PI * t / 8;
+          var alpha = Math.PI * t / 32;
+          var a = Math.min(window.innerWidth * 0.13, window.innerHeight * 0.15, 130);
+          var b = a * 0.55;
+          var pos = ellipsePos(phi, alpha, a, b);
+          var ahead = ellipsePos(phi + 0.01, alpha + 0.01 / 8, a, b);
+          var raw = Math.atan2(ahead.y - pos.y, ahead.x - pos.x);
+          if (prevHeadingRaw === null) {
+            ambientHeading = raw * 180 / Math.PI;
+          } else {
+            ambientHeading +=
+              Math.atan2(Math.sin(raw - prevHeadingRaw), Math.cos(raw - prevHeadingRaw)) *
+              180 / Math.PI;
+          }
+          prevHeadingRaw = raw;
+          var label = arcLabels[Math.round((alpha * 180 / Math.PI % 180) / 45) % 4];
+          if (label !== ambientLabel) {
+            ambientLabel = label;
+            updateStatus();
+          }
+          return {
+            x: pos.x, y: pos.y,
+            heading: ambientHeading,
+            depth: 0.55 * Math.cos(phi)
+          };
+        }
+
+        function render(amb) {
+          var d = Math.max(-1, Math.min(1, state.depth + amb.depth));
+          var camYaw = state.camYaw;
+          var camPitch = state.camPitch;
+          var yawRad = camYaw * Math.PI / 180;
+          var pitchRad = camPitch * Math.PI / 180;
+          var camCos = Math.cos(yawRad);
+          var camSin = Math.sin(yawRad);
+          var pitchSin = Math.sin(pitchRad);
+          word.style.transformOrigin = state.pivotPct.toFixed(2) + "% 50%";
+          wallShadow.style.transformOrigin = "50% 50%";
+          sceneEl.style.perspectiveOrigin =
+            (50 + camSin * 10).toFixed(2) + "% " +
+            (50 - camPitch * 0.18).toFixed(2) + "%";
+          /* Drag-only camera: yaw orbits around the word, pitch raises /
+             lowers the viewpoint. Positive pitch looks from above. */
+          cameraEl.style.transform =
+            "rotateX(" + (-camPitch).toFixed(2) + "deg)" +
+            " rotateY(" + camYaw.toFixed(2) + "deg)";
+          /* Background parallax: the room drifts against the camera in
+             both axes, the spinning layer further than the wall. */
+          var bgShift = "translate(" + (-camSin * 36).toFixed(2) + "px, " +
+            (-pitchSin * 30).toFixed(2) + "px)";
+          backdropEl.style.transform = bgShift;
+          backdropLightEl.style.transform = bgShift;
+          bgSpin.style.transform =
+            "translate(" + (-camSin * 72).toFixed(2) + "px, " +
+            (-pitchSin * 60).toFixed(2) + "px) rotate(" +
+            state.bgAngle.toFixed(2) + "deg)";
+
+          floatEl.style.transform =
+            "translate(-50%, -50%)" +
+            " translate(" + state.x.toFixed(2) + "px, " + state.y.toFixed(2) + "px)" +
+            " scale(" + ((1 + d * 0.09) * (1 + state.spiral * 0.24)).toFixed(4) + ")";
+          ambientEl.style.transform =
+            "translate(" + amb.x.toFixed(2) + "px, " + amb.y.toFixed(2) + "px)" +
+            " rotateZ(" + amb.heading.toFixed(2) + "deg)";
+          /* Diagonal-axis turn: rotate about the 45-degree screen axis. */
+          var diagSpin = state.diag
+            ? "rotateZ(45deg) rotateX(" + state.diag.toFixed(2) + "deg) rotateZ(-45deg) "
+            : "";
+          word.style.transform = diagSpin +
+            "rotateZ(" + state.rotZ.toFixed(2) + "deg)" +
+            " rotateX(" + (state.rotX + state.somer).toFixed(2) + "deg)" +
+            " rotateY(" + state.rotY.toFixed(2) + "deg)";
+
+          /*
+           * Shadows fall opposite the light, in the word's own orientation,
+           * and lie in their planes: the word shadow is a child of the
+           * wall, the ellipse a child of the floor. All offsets are in
+           * room coordinates -- the camera transform on their parent does
+           * the foreshortening, mirroring and parallax, so no camera term
+           * belongs here. The wall itself fades out as the camera orbits
+           * behind the word (it would otherwise swing in front of it);
+           * its shadow fades with it. The floor stays at every angle.
+           */
+          var lx = Math.cos(state.lightAngle), ly = Math.sin(state.lightAngle);
+          wallEl.style.opacity =
+            Math.max(0, Math.min(1, (camCos + 0.35) / 0.7)).toFixed(3);
+          var totalX = state.x + amb.x;
+          var totalY = state.y + amb.y;
+          /* On the wall (z=-530) the shadow reads ~0.64x, so scale up. */
+          var shScale = (1.6 + d * 0.4) * (1 + state.spiral * 0.24);
+          var shDist = 110 + d * 55;
+          var offX = totalX - lx * shDist;
+          var offY = totalY - ly * shDist;
+          var cosY = clampSigned(Math.cos(state.rotY * Math.PI / 180), 0.1);
+          var cosX = clampSigned(
+            Math.cos((state.rotX + state.somer) * Math.PI / 180), 0.1);
+          wallShadow.style.transform =
+            "translate(-50%, -50%)" +
+            " translate(" + offX.toFixed(2) + "px, " + offY.toFixed(2) + "px)" +
+            " rotate(" + (amb.heading + state.rotZ).toFixed(2) + "deg)" +
+            " scale(" + (shScale * cosY).toFixed(4) + ", " + (shScale * cosX).toFixed(4) + ")";
+          wallShadow.style.filter = "blur(" + Math.max(2, 12 + d * 9).toFixed(2) + "px)";
+          wallShadow.style.opacity = (0.46 - d * 0.16).toFixed(3);
+
+          /* Floor-local axes: x is sideways, y runs toward the viewer.
+             The shadow tracks the word, slides opposite the light, and
+             comes toward the viewer as the word's depth does; the lower
+             the word hangs, the smaller and darker it gets. */
+          var floorScale = (1 + d * 0.22 - totalY * 0.001) *
+            (1 + state.spiral * 0.2);
+          shadowEl.style.transform =
+            "translate(-50%, -50%) translate(" +
+            (totalX - lx * 80).toFixed(2) + "px, " +
+            (d * 110 - ly * 35).toFixed(2) + "px)" +
+            " scale(" + floorScale.toFixed(4) + ")";
+          var floorOpacity = 0.52 - d * 0.14 + totalY * 0.0016 - ly * 0.14;
+          shadowEl.style.opacity =
+            Math.max(0.15, Math.min(0.8, floorOpacity)).toFixed(3);
+
+          /*
+           * Each letter's own shadow, opposite the light in screen space:
+           * counter-rotate the offset by the word's heading so the shadow
+           * keeps falling the same way while the word turns.
+           */
+          var totalRot = (amb.heading + state.rotZ) * Math.PI / 180;
+          var sx = -lx * 15, sy = -ly * 15;
+          var cosR = Math.cos(totalRot), sinR = Math.sin(totalRot);
+          var faceShadow =
+            (sx * cosR + sy * sinR).toFixed(2) + "px " +
+            (-sx * sinR + sy * cosR).toFixed(2) + "px 0 rgba(0, 0, 0, 0.38)";
+          for (var i = 0; i < faces.length; i++) faces[i].style.textShadow = faceShadow;
+        }
+
+        function loop(now) {
+          if (lightAnim) {
+            var lp = Math.min(1, (now - lightAnim.start) / lightAnim.dur);
+            state.lightAngle =
+              lightAnim.from + (lightAnim.to - lightAnim.from) * easeInOut(lp);
+            if (lp >= 1) {
+              lightAnim = null;
+              state.lightAngle = state.lightAngle % (2 * Math.PI);
+              lightTarget = lightTarget % (2 * Math.PI);
+            }
+          }
+          if (bgAnim) {
+            var bp = Math.min(1, (now - bgAnim.start) / bgAnim.dur);
+            state.bgAngle = bgAnim.from + (bgAnim.to - bgAnim.from) * easeInOut(bp);
+            if (bp >= 1) {
+              bgAnim = null;
+              state.bgAngle = state.bgAngle % 360;
+              bgTarget = bgTarget % 360;
+            }
+          }
+          if (anim) {
+            var p = Math.min(1, (now - anim.start) / anim.dur);
+            anim.update(p);
+            if (p >= 1) {
+              var done = anim.done;
+              anim = null;
+              if (done) done();
+              if (queueItems.length > 0) {
+                var next = queueItems.shift();
+                updateQueue();
+                startAction(next);
+              } else {
+                setPlaying(-1);
+              }
+            }
+          }
+          render(computeAmbient(now));
+          window.requestAnimationFrame(loop);
+        }
+        window.requestAnimationFrame(loop);
+
+        /* FLIP-reorder the letters of a container (word and its wall shadow). */
+        function flipOrder(container, toReversed, withFlip) {
+          var letters = Array.prototype.slice.call(container.children);
+          var first = letters.map(function (l) { return l.getBoundingClientRect(); });
+          letters.forEach(function (l, i) {
+            l.style.order = toReversed ? String(letters.length - 1 - i) : String(i);
+          });
+          letters.forEach(function (l, i) {
+            var last = l.getBoundingClientRect();
+            var dx = first[i].left - last.left;
+            l.style.transition = "none";
+            l.style.transform = "translateX(" + dx + "px)";
+          });
+          void container.offsetWidth;
+          letters.forEach(function (l, i) {
+            l.style.transition =
+              "transform 780ms cubic-bezier(0.3, 1.28, 0.4, 1) " + i * 55 + "ms";
+            l.style.transform = "translateX(0px)";
+            if (withFlip) {
+              var flip = l.querySelector(".flip");
+              if (flip) {
+                flip.classList.remove("flipping");
+                void flip.offsetWidth;
+                flip.style.animationDelay = i * 55 + "ms";
+                flip.classList.add("flipping");
+              }
+            }
+          });
+        }
+
+        function invert() {
+          inverted = !inverted;
+          document.body.dataset.inverted = String(inverted);
+        }
+
+        /*
+         * Full 360-degree turn around the pivot. For t / n the whole word
+         * also glides so the pivot itself sits at screen centre mid-turn,
+         * keeping the swinging word on screen; it glides back by the end.
+         */
+        function pivotAction(which) {
+          return function () {
+            setPivot(which); /* angle is 0 here, so nothing jumps */
+            var pivotOffX = (state.pivotPct - 50) / 100 * word.offsetWidth;
+            return {
+              dur: dur(2400),
+              update: function (p) {
+                state.rotZ = 360 * easeInOut(p);
+                var env = Math.pow(Math.sin(Math.PI * p), 0.6);
+                state.x = -pivotOffX * env;
+                state.depth = 0.45 * Math.sin(Math.PI * p);
+              },
+              done: function () {
+                state.rotZ = 0;
+                state.x = 0;
+                state.depth = 0;
+                setPivot("center");
+              }
+            };
+          };
+        }
+
+        var actions = [
+          { en: "pivot u\u00b7r", desc: "a full 360\u00b0 turn around the center between u and r", begin: pivotAction("center") },
+          { en: "pivot t",   desc: "a full 360\u00b0 turn around t", begin: pivotAction("t") },
+          { en: "pivot n",   desc: "a full 360\u00b0 turn around n", begin: pivotAction("n") },
+          { en: "3D spin", desc: "one full turn in 3D", begin: function () {
+              setPivot("center");
+              var from = state.rotY;
+              return {
+                dur: dur(1800),
+                update: function (p) {
+                  state.rotY = from + 360 * easeInOut(p);
+                  state.depth = 0.65 * Math.sin(state.rotY * Math.PI / 180);
+                },
+                done: function () { state.depth = 0; }
+              };
+            } },
+          { en: "nrut", desc: "the letters reverse order", begin: function () {
+              setPivot("center");
+              reversed = !reversed;
+              flipOrder(word, reversed, true);
+              flipOrder(wallShadow, reversed, false);
+              return {
+                dur: dur(1000),
+                update: function (p) { state.depth = 0.75 * Math.sin(Math.PI * p); },
+                done: function () { state.depth = 0; measurePivots(); }
+              };
+            } },
+          { en: "flip", desc: "flipped over", begin: function () {
+              setPivot("center");
+              var from = state.rotX;
+              return {
+                dur: dur(1500),
+                update: function (p) {
+                  state.rotX = from + 180 * easeInOut(p);
+                  state.y = -52 * Math.sin(Math.PI * p);
+                  state.depth = 0.7 * Math.sin(Math.PI * p);
+                },
+                done: function () { state.depth = 0; state.y = 0; }
+              };
+            } },
+          { en: "white\u21c4black", desc: "white and black swap", begin: function () {
+              setPivot("center");
+              invert();
+              return {
+                dur: dur(1800),
+                update: function (p) {
+                  state.rotZ = 360 * easeInOut(p);
+                  state.depth = 0.65 * Math.sin(Math.PI * p);
+                },
+                done: function () { state.depth = 0; state.rotZ = 0; }
+              };
+            } },
+          { en: "somersault", desc: "one full vertical flip", begin: function () {
+              setPivot("center");
+              return {
+                dur: dur(1600),
+                update: function (p) {
+                  state.somer = 360 * easeInOut(p);
+                  state.y = -68 * Math.sin(Math.PI * p);
+                  state.depth = 0.65 * Math.sin(Math.PI * p);
+                },
+                done: function () { state.somer = 0; state.depth = 0; state.y = 0; }
+              };
+            } },
+          { en: "letter spin", desc: "each letter spins once", begin: function () {
+              setPivot("center");
+              return {
+                dur: dur(2200),
+                update: function (p) {
+                  for (var i = 0; i < selfEls.length; i++) {
+                    var q = Math.max(0, Math.min(1, p * 1.3 - i * 0.1));
+                    var angle = 360 * easeInOut(q);
+                    var grow = 1 + 0.4 * Math.sin(Math.PI * q);
+                    var tr = "rotateZ(" + angle.toFixed(2) + "deg) scale(" +
+                      grow.toFixed(3) + ")";
+                    selfEls[i].style.transform = tr;
+                    sSelfEls[i].style.transform = tr;
+                  }
+                },
+                done: resetLetters
+              };
+            } },
+          { en: "orbit", desc: "each letter circles around", begin: function () {
+              setPivot("center");
+              return {
+                dur: dur(2200),
+                update: function (p) {
+                  var env = Math.sin(Math.PI * p);
+                  for (var i = 0; i < selfEls.length; i++) {
+                    var th = 2 * Math.PI * p + i * Math.PI / 2;
+                    var ox = Math.cos(th) * orbitR * env;
+                    var oy = Math.sin(th) * orbitR * env;
+                    var tr = "translate(" + ox.toFixed(2) + "px, " + oy.toFixed(2) + "px)" +
+                      " rotateZ(" + (360 * easeInOut(p)).toFixed(2) + "deg)";
+                    selfEls[i].style.transform = tr;
+                    sSelfEls[i].style.transform = tr;
+                  }
+                },
+                done: resetLetters
+              };
+            } },
+          { en: "spiral", desc: "spiraling in and back out", begin: function () {
+              setPivot("center");
+              var A = Math.min(window.innerWidth * 0.19, window.innerHeight * 0.2, 180);
+              return {
+                dur: dur(2600),
+                update: function (p) {
+                  var env = Math.sin(Math.PI * p);
+                  state.spiral = env;
+                  var r = A * (0.4 + 0.6 * env) * env;
+                  var th = -Math.PI / 2 + 2 * Math.PI * p;
+                  state.x = Math.cos(th) * r;
+                  state.y = Math.sin(th) * r;
+                  state.rotZ = 360 * easeInOut(p);
+                  state.depth = 0.85 * env;
+                },
+                done: function () {
+                  state.x = 0; state.y = 0; state.spiral = 0; state.depth = 0;
+                  state.rotZ = 0;
+                }
+              };
+            } },
+          { en: "diagonal", desc: "one full turn on a diagonal axis", begin: function () {
+              setPivot("center");
+              return {
+                dur: dur(2400),
+                update: function (p) {
+                  /* One full turn about a diagonal axis; the camera
+                     itself stays wherever the finger left it. */
+                  state.diag = 360 * easeInOut(p);
+                  state.depth = 0.5 * Math.sin(2 * Math.PI * p);
+                },
+                done: function () { state.diag = 0; state.depth = 0; }
+              };
+            } },
+          { en: "reset", desc: "back to the original turn", begin: function () {
+              setPivot("center");
+              resetLetters();
+              var fromX = state.rotX;
+              var fromY = state.rotY;
+              /* always at least one full turn back to upright */
+              var remX = ((fromX % 360) + 360) % 360;
+              var targetX = fromX + (remX === 0 ? 360 : 360 - remX);
+              if (reversed) {
+                reversed = false;
+                flipOrder(word, false, true);
+                flipOrder(wallShadow, false, false);
+              }
+              if (inverted) invert();
+              return {
+                dur: dur(1500),
+                update: function (p) {
+                  state.rotX = fromX + (targetX - fromX) * easeInOut(p);
+                  state.rotY = fromY + 360 * easeInOut(p);
+                  state.depth = 0.65 * Math.sin(Math.PI * p);
+                },
+                done: function () {
+                  state.rotX = 0; state.rotY = 0; state.rotZ = 0; state.somer = 0;
+                  state.diag = 0;
+                  state.x = 0; state.y = 0; state.depth = 0; state.spiral = 0;
+                  setPivot("center");
+                }
+              };
+            } }
+        ];
+
+        /*
+         * Rapid presses queue up instead of interrupting: the current
+         * rotation always plays to the end, then reserved rotations play
+         * in the order they were pressed. Nothing is snapped or skipped,
+         * so mashing never jumps or looks like a sudden reset.
+         *
+         * A plain tap reserves the next rotation in the cycle; picking
+         * from the menu reserves that rotation and moves the cycle to
+         * just after it, so taps keep continuing in order from there.
+         * nrut and white/black toggle on every play, so picking them
+         * again switches back.
+         */
+        function reserve(index) {
+          step = (index + 1) % actions.length;
+          if (anim) {
+            queueItems.push(index);
+            updateQueue();
+            return;
+          }
+          startAction(index);
+        }
+        function advance() {
+          reserve(step);
+        }
+
+        function startAction(index) {
+          var action = actions[index];
+          var started = action.begin();
+          var now = performance.now();
+          anim = {
+            start: now,
+            dur: started.dur,
+            update: started.update,
+            done: started.done
+          };
+          /* every tap also turns the background and light 135 degrees;
+             the camera is drag-only and stays put */
+          lightStep = (lightStep + 1) % 8;
+          lightTarget += 3 * Math.PI / 4;
+          lightAnim = {
+            start: now,
+            dur: Math.min(dur(1100), started.dur),
+            from: state.lightAngle,
+            to: lightTarget
+          };
+          bgTarget += 135;
+          bgAnim = {
+            start: now,
+            dur: Math.min(dur(1100), started.dur),
+            from: state.bgAngle,
+            to: bgTarget
+          };
+          updateStatus();
+          count += 1;
+          countEl.textContent = String(count);
+          stepLabel.textContent = (index + 1) + "/" + actions.length;
+          actionEn.textContent = action.en;
+          actionDesc.textContent = action.desc;
+          actionEl.classList.remove("pop");
+          void actionEl.offsetWidth;
+          actionEl.classList.add("pop");
+          setPlaying(index);
+          syncToggles(); /* begin() may have toggled nrut / white-black */
+        }
+
+        updateStatus();
+
+        /*
+         * Rotation menu: picking a button plays that rotation right away,
+         * or reserves it in the same queue as rapid taps while one is
+         * playing. Every pointer event stops at the menu, so operating it
+         * never starts a camera drag and never counts as a stage tap.
+         */
+        ["pointerdown", "pointermove", "pointerup", "pointercancel"].forEach(
+          function (type) {
+            menuEl.addEventListener(type, function (e) { e.stopPropagation(); });
+          });
+        menuEl.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var btn = e.target.closest
+            ? e.target.closest("button[data-action]") : null;
+          if (btn) reserve(Number(btn.getAttribute("data-action")));
+        });
+
+        /*
+         * Camera is drag-only: it never moves on a tap or on its own, and
+         * there is no inertia -- it stays exactly where the finger leaves
+         * it. Horizontal drag orbits around the word (front -> side ->
+         * back), vertical drag raises / lowers the viewpoint (drag down
+         * to look from above, up to look from below). A press that barely
+         * moves is a tap and advances the step cycle as before; once the
+         * finger travels past the threshold it is a drag and the step
+         * does not advance.
+         */
+        var TAP_SLOP = 12; /* px of movement still counted as a tap */
+        var drag = null;
+        var suppressClick = false;
+
+        function applyDrag(dx, dy) {
+          state.camYaw += dx * 0.45;
+          state.camPitch = Math.max(-80, Math.min(80, state.camPitch + dy * 0.35));
+          updateStatus();
+        }
+
+        stage.addEventListener("pointerdown", function (e) {
+          if (drag || (e.pointerType === "mouse" && e.button !== 0)) return;
+          suppressClick = false;
+          drag = {
+            id: e.pointerId,
+            startX: e.clientX, startY: e.clientY,
+            lastX: e.clientX, lastY: e.clientY,
+            moved: false
+          };
+          try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+        });
+
+        stage.addEventListener("pointermove", function (e) {
+          if (!drag || e.pointerId !== drag.id) return;
+          var dx = e.clientX - drag.lastX;
+          var dy = e.clientY - drag.lastY;
+          drag.lastX = e.clientX;
+          drag.lastY = e.clientY;
+          if (!drag.moved) {
+            var totalX = e.clientX - drag.startX;
+            var totalY = e.clientY - drag.startY;
+            if (totalX * totalX + totalY * totalY <= TAP_SLOP * TAP_SLOP) return;
+            drag.moved = true;
+            stage.classList.add("dragging");
+            applyDrag(totalX, totalY); /* include the threshold travel */
+            return;
+          }
+          applyDrag(dx, dy);
+        });
+
+        function endDrag(e) {
+          if (!drag || e.pointerId !== drag.id) return;
+          if (drag.moved) {
+            suppressClick = true; /* the click after a drag is not a tap */
+            /* keep yaw bounded; visually identical */
+            state.camYaw = ((state.camYaw + 180) % 360 + 360) % 360 - 180;
+            updateStatus();
+          }
+          drag = null;
+          stage.classList.remove("dragging");
+        }
+        stage.addEventListener("pointerup", endDrag);
+        stage.addEventListener("pointercancel", endDrag);
+
+        stage.addEventListener("click", function () {
+          if (suppressClick) {
+            suppressClick = false;
+            return;
+          }
+          advance();
+        });
+
+        document.addEventListener("keydown", function (e) {
+          if (e.repeat) return;
+          /* Space / Enter on a focused button (the word or a menu pick)
+             clicks that button natively; only bare presses advance. */
+          var onButton = e.target && e.target.closest
+            && e.target.closest("button");
+          if ((e.key === " " || e.key === "Enter") && !onButton) {
+            e.preventDefault();
+            advance();
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>
